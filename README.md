@@ -113,10 +113,12 @@ config name:
 ```
 
 Tables exist for Assamese, Bengali, Chhattisgarhi, Gujarati, Khortha,
-Malayalam, Manipuri (Meetei Mayek), Nepali, Tamil and Telugu. Mizo, Nyishi
-and English are written in Latin script, so there is nothing to
-transliterate and the file is left unchanged. For Bengali, Khortha,
-Malayalam, Nepali and Telugu, `lookups/vaani_<language>_lookup_extra.json`
+Malayalam, Manipuri (Meetei Mayek), Nepali, Tamil and Telugu, plus Desia,
+Haryanvi, Kannada, Koya, Odia, Sambalpuri and Surgujia for configs still to
+be published. Mizo, Nyishi and English are written in Latin script, so there
+is nothing to transliterate and the file is left unchanged. For Bengali,
+Kannada, Khortha, Malayalam, Nepali, Odia and Telugu,
+`lookups/vaani_<language>_lookup_extra.json`
 adds a few common loanwords (e.g. `atm`, `upi`) that model outputs contain
 but the references never do, with rule-based spellings — the one exception
 to "corpus-derived only"; a spelling mined from the references always wins.
