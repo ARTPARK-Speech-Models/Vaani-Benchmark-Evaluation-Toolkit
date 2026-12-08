@@ -38,6 +38,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 
 from dotenv import load_dotenv
 from jiwer import process_words
@@ -76,7 +77,8 @@ def approach3_wer(refs1: list[str], refs2: list[str], refs3: list[str], hyps: li
             out = process_words(ref, hyp)
             hyp_words = out.hypotheses[0]
             ref_words = out.references[0]
-            deleted_words = set()
+            # Multiset, not set: a word the hypothesis drops twice must count twice.
+            deleted_words = Counter()
             for chunk in out.alignments[0]:
                 if chunk.type == 'equal':
                     for i in range(chunk.hyp_start_idx, chunk.hyp_end_idx):
@@ -91,8 +93,9 @@ def approach3_wer(refs1: list[str], refs2: list[str], refs3: list[str], hyps: li
                     deleted_words.update(ref_words[chunk.ref_start_idx:chunk.ref_end_idx])
             deleted_per_ref.append(deleted_words)
 
-        true_deletions = set.intersection(*deleted_per_ref) if deleted_per_ref else set()
-        dels = len(true_deletions)
+        # Counter & keeps each word's minimum count across the 3 references.
+        true_deletions = deleted_per_ref[0] & deleted_per_ref[1] & deleted_per_ref[2]
+        dels = sum(true_deletions.values())
         subs = sum(1 for labels in word_errors.values() if 'correct' not in labels and 'substitute' in labels)
         ins = sum(1 for labels in word_errors.values() if 'correct' not in labels and 'substitute' not in labels and 'insert' in labels)
 
