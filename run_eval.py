@@ -54,7 +54,11 @@ REFERENCE_COLUMNS = {'v1': 'transcription_v1', 'v2': 'transcription_v2', 'v3': '
 def clean_text(text: str) -> str:
     """Strip bracketed glosses/annotations and punctuation, matching how
     Vaani's reference transcriptions are authored (e.g. 'टाइम {time}' -> 'टाइम'),
-    and case-fold so that casing is not scored. Only the English and Mizo/Nyishi
+    and case-fold so that casing is not scored. The punctuation set covers the
+    Devanagari danda U+0964 and the Meetei Mayek cheikhei U+ABEB, the sentence
+    full stop of the Manipuri config - it ends all three references of 555 of
+    that config's 655 segments and no model emits it, so leaving it attached to
+    the final word cost every model ~9.7 WER on Manipuri. Only the English and Mizo/Nyishi
     configs are written in a cased script at all, and their references are
     lowercase, so a model that truecases its output ("The" for "the") was being
     charged a substitution per capitalised word - worth ~8 WER on English for a
@@ -63,7 +67,7 @@ def clean_text(text: str) -> str:
     scorer, so an empty prediction counts as one error instead of none."""
     text = (text or '').lower()
     text = re.sub(r'\(.*?\)|\[.*?\]|\{.*?\}|<.*?>|❴.*?❵', '', text)
-    text = re.sub(r'[,?.!;:"%\'‘’“”—–\-।]', '', text)
+    text = re.sub(r'[,?.!;:"%\'‘’“”—–\-।꯫]', '', text)
     text = re.sub(r'\s+', ' ', text).strip()
     return text or 'na'
 
