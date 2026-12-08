@@ -63,10 +63,20 @@ def clean_text(text: str) -> str:
     - ~8 WER on English for a truecased model, nothing for one already emitting
     lowercase.
 
-    Punctuation covers the Devanagari danda U+0964 and the Meetei Mayek cheikhei
-    U+ABEB, the sentence full stop of the Manipuri config. It ends all three
-    references of 555 of that config's 655 segments and no model emits it, so
-    leaving it attached to the final word cost every model ~9.7 WER on Manipuri.
+    Punctuation covers each script's own terminators, not only Latin's and the
+    Devanagari danda U+0964. A sentence mark the references carry and no model
+    emits stays welded to the final word and costs a substitution per sentence:
+    Meetei Mayek cheikhei U+ABEB ends all three references of 555 of Manipuri's
+    655 segments (~9.7 WER), Ol Chiki mucaad U+1C7E appears 1,076 times in
+    Santali (~2.4) and Arabic full stop U+06D4 792 times in Kashmiri. U+ABEC,
+    U+AAF0, U+1C7F and the Arabic comma, semicolon and question mark are here
+    for the same reason.
+
+    Deliberately NOT stripped: U+00B7, which occurs 676 times in Garo, and
+    U+005F. The middle dot is a LETTER in Garo orthography (dal.batgipa), not
+    punctuation, and the underscore marks spelled-out acronyms where removing
+    it helps a model that writes the letters apart and hurts one that writes
+    them joined. Gate on what a mark does in the script, not on its category.
 
     ZERO WIDTH SPACE U+200B is a word separator, not punctuation, so it becomes
     a space rather than being deleted. It appears in 956 of the Nyishi config's
@@ -85,7 +95,7 @@ def clean_text(text: str) -> str:
     """
     text = unicodedata.normalize('NFC', (text or '').lower())
     text = re.sub(r'\(.*?\)|\[.*?\]|\{.*?\}|<.*?>|❴.*?❵', '', text)
-    text = re.sub(r'[,?.!;:"%\'‘’“”—–\-।꯫]', '', text)
+    text = re.sub(r'[,?.!;:"%\'‘’“”—–\-।꯫꫰᱾᱿۔،؛؟]', '', text)
     text = text.replace('\u200b', ' ')          # ZWSP: a separator \s does not match
     text = re.sub(r'\s+', ' ', text).strip()
     return text or 'na'
