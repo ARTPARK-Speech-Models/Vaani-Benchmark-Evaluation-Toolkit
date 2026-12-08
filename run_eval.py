@@ -38,6 +38,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 from dotenv import load_dotenv
 from jiwer import process_words
@@ -72,10 +73,17 @@ def clean_text(text: str) -> str:
     959 references, and re's \\s does not match it, so it survived the
     whitespace collapse glued to the following word: ~4 WER on Nyishi.
 
+    Unicode is normalised to NFC. The same letter can be encoded either as one
+    code point or as a base plus a combining mark, and the two never compare
+    equal: 5.6% of the benchmark's references are not NFC (Bengali 27.6%,
+    Hindi 9.5%, Chhattisgarhi 24.1%) while model output is normalised, so the
+    word is scored as a substitution although it is identical on screen -
+    ~1.9 WER on Bengali, ~1.2 on Chhattisgarhi.
+
     Text left empty becomes the placeholder 'na', as in the benchmark's own
     scorer, so an empty prediction counts as one error instead of none.
     """
-    text = (text or '').lower()
+    text = unicodedata.normalize('NFC', (text or '').lower())
     text = re.sub(r'\(.*?\)|\[.*?\]|\{.*?\}|<.*?>|❴.*?❵', '', text)
     text = re.sub(r'[,?.!;:"%\'‘’“”—–\-।꯫]', '', text)
     text = text.replace('\u200b', ' ')          # ZWSP: a separator \s does not match
