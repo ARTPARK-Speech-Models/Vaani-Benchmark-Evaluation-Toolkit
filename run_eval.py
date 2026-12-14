@@ -18,6 +18,12 @@ References and hypotheses are cleaned before alignment: bracketed
 code-switch glosses (`टाइम {time}`) and punctuation are stripped, matching
 how the reference transcriptions were authored.
 
+Code-switched words: each transcription is also built in a Latin version
+(`टाइम {time}` -> `time`, latin_form), 6 versions in all. A hypothesis word
+matching a transcription's Latin version is scored as that transcriber's
+native spelling, so either script is accepted (see approach3_wer). No lookup
+tables or transliteration step.
+
 --mode score accepts predictions.json as a flat list / {"predictions": [...]}
 (index-aligned to the dataset split, in load order) or as a dict /
 {"predictions": {filename: text}} keyed by each row's audio filename
@@ -102,17 +108,57 @@ def clean_text(text: str) -> str:
     return text or 'na'
 
 
-def approach3_wer(refs1: list[str], refs2: list[str], refs3: list[str], hyps: list[str]) -> float:
-    """3-way reference-aligned WER — see module docstring for the method."""
-    total_subs = total_ins = total_dels = total_ref_len = 0
+GLOSS_RE = re.compile(r'(\S+)\s*\{([A-Za-z]+(?:-[A-Za-z]+)*)\}')
 
-    for r1, r2, r3, hyp in zip(refs1, refs2, refs3, hyps):
+
+def latin_form(text: str) -> str:
+    """The same transcription with each code-switched word written in English:
+    'टाइम {time}' -> 'time'. Native-script words without a gloss stay as they
+    are, so the two forms of a transcription are token-aligned 1:1.
+
+    A gloss only counts when the word before it is in a non-Latin script: in
+    Latin-script configs (Mizo, Nyishi, English, ...) 'word {word}' is some
+    other annotation, so their Latin form equals the native one.
+    """
+    def swap(m):
+        word, gloss = m.group(1), m.group(2)
+        if any(not ch.isascii() and ch.isalnum() for ch in word):
+            return gloss
+        return m.group(0)
+    return GLOSS_RE.sub(swap, text or '')
+
+
+def approach3_wer(refs1: list[str], refs2: list[str], refs3: list[str], hyps: list[str],
+                  alts: tuple[list[str], list[str], list[str]] | None = None) -> float:
+    """3-way reference-aligned WER — see module docstring for the method.
+
+    alts, if given, holds each transcription's Latin form (latin_form, cleaned),
+    index-aligned with refs1..3: each transcription in 2 versions, 6 in all.
+    Before a hypothesis is aligned against transcription i, any hypothesis word
+    that equals a code-switched word of version i's Latin form is replaced by
+    the native spelling transcription i used at that position. A model may so
+    write a code-switched word in either script, or mix both, and is scored
+    against the spelling each transcriber actually chose. Still one alignment
+    per transcription, so output with no such word scores exactly as without
+    alts.
+    """
+    total_subs = total_ins = total_dels = total_ref_len = 0
+    if alts is None:
+        alts = (refs1, refs2, refs3)
+
+    for r1, r2, r3, a1, a2, a3, hyp in zip(refs1, refs2, refs3, *alts, hyps):
         word_errors: dict[int, list[str]] = {}
         deleted_per_ref = []
         hyp_words = hyp.split()
 
-        for ref in (r1, r2, r3):
-            out = process_words(ref, hyp)
+        for ref, alt in ((r1, a1), (r2, a2), (r3, a3)):
+            hyp_i = hyp
+            if alt != ref:
+                native, latin = ref.split(), alt.split()
+                if len(native) == len(latin):     # token-aligned 1:1 by construction
+                    to_native = {l: n for n, l in zip(native, latin) if l != n}
+                    hyp_i = ' '.join(to_native.get(w, w) for w in hyp.split())
+            out = process_words(ref, hyp_i)
             hyp_words = out.hypotheses[0]
             ref_words = out.references[0]
             # Multiset, not set: a word the hypothesis drops twice must count twice.
@@ -247,13 +293,14 @@ def main():
     else:
         references, predictions = run_inference(args)
 
-    print('Aligning against all 3 transcription references (approach 3) ...')
+    print('Aligning against all 3 transcriptions, each in native and Latin form (approach 3) ...')
     refs1 = [clean_text(t) for t in references['v1']]
     refs2 = [clean_text(t) for t in references['v2']]
     refs3 = [clean_text(t) for t in references['v3']]
+    alts = tuple([clean_text(latin_form(t)) for t in references[k]] for k in ('v1', 'v2', 'v3'))
     hyps  = [clean_text(t) for t in predictions]
 
-    wer = approach3_wer(refs1, refs2, refs3, hyps)
+    wer = approach3_wer(refs1, refs2, refs3, hyps, alts)
 
     task_id = f'{args.language}_WER'
     output = {

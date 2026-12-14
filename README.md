@@ -20,8 +20,7 @@ cp .env.example .env   # fill in HF_TOKEN (write access needed only for the fina
 
 **Already have `predictions.json`** (your own model, your own inference
 script — see [1. Get predictions](#1-get-predictions))?
-`main.py` chains transliteration + scoring + publishing in one command
-(transliteration runs by default; pass `--no-transliterate` to skip it):
+`main.py` chains scoring + publishing in one command:
 
 ```bash
 .venv/bin/python main.py --model org/model-name --predictions predictions.json --publish
@@ -29,23 +28,21 @@ script — see [1. Get predictions](#1-get-predictions))?
 ```
 
 Every script defaults to the Hindi config. For any other language, pass the
-dataset config name with `--language` (`main.py`, `run_eval.py` and
-`transliterate_predictions.py` all take it): Telugu, Malayalam, Mizo, Nepali,
+dataset config name with `--language` (`main.py` and `run_eval.py` both
+take it): Telugu, Malayalam, Mizo, Nepali,
 Khortha, Bengali, Assamese, Chhattisgarhi, Gujarati, Manipuri, Nyishi, Tamil
 or English. The score is reported and published as `<Language>_WER`.
 
 **No predictions.json yet, and your model loads through a plain
 `transformers.pipeline` call?** `run_eval.py --mode inference` runs
-inference and scoring together — no separate transliteration step, since
-there's no intermediate `predictions.json` to normalize:
+inference and scoring together:
 
 ```bash
 .venv/bin/python run_eval.py --model org/model-name --mode inference
 .venv/bin/python push_eval_results.py --model org/model-name --results eval_results.json
 ```
 
-Either way, each underlying script (`transliterate_predictions.py`,
-`run_eval.py`, `push_eval_results.py`) still runs standalone if you want
+Either way, each underlying script (`run_eval.py`, `push_eval_results.py`) still runs standalone if you want
 to inspect intermediate output or only run part of the pipeline — see
 below.
 
@@ -54,8 +51,8 @@ below.
 Not included — every ASR model has a different loading/inference API.
 Load `datasets.load_dataset("ARTPARK-IISc/Vaani-Benchmark-V1.0",
 "Hindi", split="test")` (or another language's config), run your model over the `audio` column, and write
-`predictions.json` in one of two shapes (`run_eval.py` and
-`transliterate_predictions.py` auto-detect which one you gave them):
+`predictions.json` in one of two shapes (`run_eval.py` auto-detects which
+one you gave it):
 
 - **Dict, keyed by audio filename** (`dataset[i]["audio"]["path"]`, with or
   without the `.wav` extension) — matched by id against the dataset instead
@@ -76,60 +73,9 @@ Load `datasets.load_dataset("ARTPARK-IISc/Vaani-Benchmark-V1.0",
 load through a generic `transformers.pipeline('automatic-speech-recognition', ...)`
 call — useful flags: `--device cuda`, `--batch-size`, `--revision`. It runs
 inference and scoring together, so if you use it you can skip straight to
-step 3.
+step 2.
 
-### 2. Normalize code-switched Latin script — optional, recommended
-
-Vaani's Hindi speakers frequently code-switch into English mid-sentence.
-Reference transcribers write these as Devanagari with the English gloss in
-braces, e.g. `टाइम {time}`. Some ASR models transcribe these words in Latin
-script instead of transliterating them like the references do — a
-legitimate transcription that nonetheless scores as 100% wrong against
-every reference under WER.
-
-```bash
-.venv/bin/python transliterate_predictions.py predictions.json
-```
-
-Replaces a Latin-script word with its Devanagari form **only when the exact
-lowercase word is found** in `vaani_en_deva_lookup.json`; anything not in
-the lookup is left untouched.
-
-`vaani_en_deva_lookup.json` (3,050 entries) was mined entirely from the
-dataset's own reference transcriptions — regex-extracted from the
-`देवनागरी {english}` pattern shown above. It contains **only words the
-corpus itself demonstrates a transliteration for**, deliberately not
-supplemented with "obvious" or dictionary entries, since that would make
-the normalization partially subjective rather than purely corpus-derived.
-Evaluating against a different corpus? Regenerate the lookup from that
-corpus's own annotations rather than reusing this one blindly.
-
-**Other languages.** The dataset's other configs have their own tables in
-`lookups/`, mined the same way from each language's references; pass the
-config name:
-
-```bash
-.venv/bin/python transliterate_predictions.py predictions.json --language telugu
-```
-
-Tables exist for Assamese, Bengali, Chhattisgarhi, Gujarati, Khortha,
-Malayalam, Manipuri (Meetei Mayek), Nepali, Tamil and Telugu, plus Desia,
-Haryanvi, Kannada, Koya, Odia, Sambalpuri and Surgujia for configs still to
-be published. Mizo, Nyishi and English are written in Latin script, so there
-is nothing to transliterate and the file is left unchanged. For Bengali,
-Kannada, Khortha, Malayalam, Nepali, Odia and Telugu,
-`lookups/vaani_<language>_lookup_extra.json`
-adds a few common loanwords (e.g. `atm`, `upi`) that model outputs contain
-but the references never do, with rule-based spellings — the one exception
-to "corpus-derived only"; a spelling mined from the references always wins.
-
-If a model's output is **100% Latin script** even after this pass, that's a
-sign it isn't actually attempting Hindi transcription (translating instead
-of transcribing, or defaulting to English) — worth excluding from
-comparison rather than scoring, since WER against Devanagari references
-will be near-meaningless.
-
-### 3. Score
+### 2. Score
 
 ```bash
 .venv/bin/python run_eval.py --model org/model-name --mode score --predictions predictions.json
@@ -140,21 +86,34 @@ best-of-3 WER because Vaani's 3 transcribers routinely disagree on
 punctuation, disfluencies, and borderline word choices — a single noisy
 reference shouldn't be able to tank (or inflate) a model's score:
 
-1. Clean references and hypothesis the same way the reference
-   transcriptions were authored — strip bracketed code-switch glosses
-   (`टाइम {time}` → `टाइम`) and punctuation.
-2. Align the hypothesis against each of the 3 references independently
-   (word-level alignment via `jiwer`).
+1. Build **two versions of each of the 3 transcriptions**, on the fly.
+   Transcribers write a code-switched English word in the native script
+   with the English in braces (`टाइम {time}`). The native version drops
+   the braces (`टाइम`); the Latin version keeps the English instead
+   (`time`). Bracketed noise tags and punctuation are stripped from both,
+   and from the hypothesis.
+2. Align the hypothesis against each of the 3 transcriptions independently
+   (word-level alignment via `jiwer`). Before each alignment, a hypothesis
+   word that matches a code-switched word of that transcription's Latin
+   version is mapped to the native spelling that transcriber used, so a
+   model can write code-switched words in either script, or mix both,
+   without penalty. Output with no such words scores exactly as against
+   the 3 native versions alone. No lookup tables are involved; all of it
+   comes from the clip's own references.
 3. A hypothesis word counts as a **deletion** only if *all 3* references
    agree it's missing; substitutions/insertions are counted per-word based
    on agreement across the three alignments.
 4. `Hindi_WER = (substitutions + insertions + deletions) / total_ref_len`,
    summed across the whole split.
 
+A model whose output is **mostly Latin script** in a non-Latin
+language is usually translating or defaulting to English rather than
+transcribing; its WER will be near-meaningless, so consider excluding it.
+
 Writes `eval_results.json` with the `Hindi_WER` field (`<Language>_WER`
 with `--language`; the method is the same for every language).
 
-### 4. Publish
+### 3. Publish
 
 ```bash
 .venv/bin/python push_eval_results.py --model org/model-name --results eval_results.json
