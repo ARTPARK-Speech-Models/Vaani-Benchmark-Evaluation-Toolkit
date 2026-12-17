@@ -5,3 +5,4 @@ __pycache__/
 eval_results.json
 predictions.json
 *_predictions.json
+.ruff_cache/
