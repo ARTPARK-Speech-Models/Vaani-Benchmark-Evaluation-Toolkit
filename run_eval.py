@@ -28,9 +28,12 @@ Score mode accepts predictions.json as a flat list / {"predictions": [...]}
 {"predictions": {filename: text}} keyed by each row's audio filename
 (with or without the .wav extension) — matched by id instead of row order,
 robust to split/revision reordering. Missing ids score as empty string.
+To score several languages from one file, key it by language first:
+{"predictions": {"Hindi": {filename: text}, "Telugu": [...]}}.
 
-language picks the dataset config (default Hindi); the score is written as
-<Language>_WER, the task id the dataset's eval.yaml declares for that config.
+languages pick the dataset configs (by default every language in a
+language-keyed file); each score is written as <Language>_WER, the task id
+the dataset's eval.yaml declares for that config.
 
 """
 
@@ -47,8 +50,22 @@ from jiwer import process_words
 load_dotenv()
 
 DATASET_REPO = 'ARTPARK-IISc/Vaani-Benchmark-V1.0'
-LANGUAGES = ['Hindi', 'Telugu', 'Malayalam', 'Mizo', 'Nepali', 'Khortha', 'Bengali', 'Assamese',
-             'Chhattisgarhi', 'Gujarati', 'Manipuri', 'Nyishi', 'Tamil', 'English']
+LANGUAGES = [
+    'Hindi',
+    'Telugu',
+    'Malayalam',
+    'Mizo',
+    'Nepali',
+    'Khortha',
+    'Bengali',
+    'Assamese',
+    'Chhattisgarhi',
+    'Gujarati',
+    'Manipuri',
+    'Nyishi',
+    'Tamil',
+    'English',
+]
 AUDIO_COLUMN = 'audio'
 REFERENCE_COLUMNS = {'v1': 'transcription_v1', 'v2': 'transcription_v2', 'v3': 'transcription_v3'}
 
@@ -97,7 +114,7 @@ def clean_text(text: str) -> str:
     text = unicodedata.normalize('NFC', (text or '').lower())
     text = re.sub(r'\(.*?\)|\[.*?\]|\{.*?\}|<.*?>|❴.*?❵', '', text)
     text = re.sub(r'[,?.!;:"%\'‘’“”—–\-।꯫꫰᱾᱿۔،؛؟]', '', text)
-    text = text.replace('\u200b', ' ')          # ZWSP: a separator \s does not match
+    text = text.replace('\u200b', ' ')  # ZWSP: a separator \s does not match
     text = re.sub(r'\s+', ' ', text).strip()
     return text or 'na'
 
@@ -114,16 +131,23 @@ def latin_form(text: str) -> str:
     Latin-script configs (Mizo, Nyishi, English, ...) 'word {word}' is some
     other annotation, so their Latin form equals the native one.
     """
+
     def swap(m):
         word, gloss = m.group(1), m.group(2)
         if any(not ch.isascii() and ch.isalnum() for ch in word):
             return gloss
         return m.group(0)
+
     return GLOSS_RE.sub(swap, text or '')
 
 
-def approach3_wer(refs1: list[str], refs2: list[str], refs3: list[str], hyps: list[str],
-                  alts: tuple[list[str], list[str], list[str]] | None = None) -> float:
+def approach3_wer(
+    refs1: list[str],
+    refs2: list[str],
+    refs3: list[str],
+    hyps: list[str],
+    alts: tuple[list[str], list[str], list[str]] | None = None,
+) -> float:
     """3-way reference-aligned WER — see module docstring for the method.
 
     alts, if given, holds each transcription's Latin form (latin_form, cleaned),
@@ -149,7 +173,7 @@ def approach3_wer(refs1: list[str], refs2: list[str], refs3: list[str], hyps: li
             hyp_i = hyp
             if alt != ref:
                 native, latin = ref.split(), alt.split()
-                if len(native) == len(latin):     # token-aligned 1:1 by construction
+                if len(native) == len(latin):  # token-aligned 1:1 by construction
                     to_native = {l: n for n, l in zip(native, latin) if l != n}
                     hyp_i = ' '.join(to_native.get(w, w) for w in hyp.split())
             out = process_words(ref, hyp_i)
@@ -168,14 +192,18 @@ def approach3_wer(refs1: list[str], refs2: list[str], refs3: list[str], hyps: li
                     for i in range(chunk.hyp_start_idx, chunk.hyp_end_idx):
                         word_errors.setdefault(i, []).append('substitute')
                 elif chunk.type == 'delete':
-                    deleted_words.update(ref_words[chunk.ref_start_idx:chunk.ref_end_idx])
+                    deleted_words.update(ref_words[chunk.ref_start_idx : chunk.ref_end_idx])
             deleted_per_ref.append(deleted_words)
 
         # Counter & keeps each word's minimum count across the 3 references.
         true_deletions = deleted_per_ref[0] & deleted_per_ref[1] & deleted_per_ref[2]
         dels = sum(true_deletions.values())
         subs = sum(1 for labels in word_errors.values() if 'correct' not in labels and 'substitute' in labels)
-        ins = sum(1 for labels in word_errors.values() if 'correct' not in labels and 'substitute' not in labels and 'insert' in labels)
+        ins = sum(
+            1
+            for labels in word_errors.values()
+            if 'correct' not in labels and 'substitute' not in labels and 'insert' in labels
+        )
 
         total_subs += subs
         total_ins += ins
@@ -187,8 +215,9 @@ def approach3_wer(refs1: list[str], refs2: list[str], refs3: list[str], hyps: li
     return (total_subs + total_ins + total_dels) / total_ref_len
 
 
-def run_inference(model: str, dataset: str, language: str, split: str,
-                  revision: str, device: str, batch_size: int) -> tuple[dict[str, list[str]], list[str]]:
+def run_inference(
+    model: str, language: str, split: str, revision: str, device: str, batch_size: int
+) -> tuple[dict[str, list[str]], list[str]]:
     """Returns ({ref_key: [str]}, predictions)."""
     try:
         from transformers import pipeline
@@ -199,10 +228,10 @@ def run_inference(model: str, dataset: str, language: str, split: str,
 
     token = os.environ.get('HF_TOKEN')
 
-    print(f"Loading dataset: {dataset} config={language} split={split}")
-    ds = load_dataset(dataset, language, split=split, token=token)
+    print(f'Loading dataset: {DATASET_REPO} config={language} split={split}')
+    ds = load_dataset(DATASET_REPO, language, split=split, token=token)
 
-    print(f"Loading model: {model}")
+    print(f'Loading model: {model}')
     asr = pipeline(
         'automatic-speech-recognition',
         model=model,
@@ -212,30 +241,50 @@ def run_inference(model: str, dataset: str, language: str, split: str,
     )
 
     references = {key: ds[col] for key, col in REFERENCE_COLUMNS.items()}
-    audio_arrays = [
-        {'array': s['array'], 'sampling_rate': s['sampling_rate']}
-        for s in ds[AUDIO_COLUMN]
-    ]
+    audio_arrays = [{'array': s['array'], 'sampling_rate': s['sampling_rate']} for s in ds[AUDIO_COLUMN]]
 
-    print(f"Running inference on {len(audio_arrays)} samples (batch_size={batch_size}) ...")
+    print(f'Running inference on {len(audio_arrays)} samples (batch_size={batch_size}) ...')
     outputs = asr(audio_arrays, batch_size=batch_size)
     predictions = [o['text'] for o in outputs]
 
     return references, predictions
 
 
-def run_score_only(predictions_file: str, dataset: str, language: str,
-                   split: str) -> tuple[dict[str, list[str]], list[str]]:
+def canonical_language(name: str) -> str:
+    """'telugu' -> 'Telugu'; ValueError if it is not one of LANGUAGES."""
+    language = name.capitalize()
+    if language not in LANGUAGES:
+        raise ValueError(f'unknown language {name!r}; choose from {", ".join(LANGUAGES)}')
+    return language
+
+
+def load_predictions(predictions_file: str) -> tuple[str | None, dict[str | None, list | dict]]:
+    """Read a predictions file; returns (model, by_language). model is the
+    file's top-level "model" field, if it has one. A file keyed by language,
+    {"predictions": {"Hindi": {...} | [...], "Telugu": ...}}, gives
+    {language: predictions}. A single-language file (a list, or a dict of
+    filename -> text) gives {None: predictions}: it does not say its language."""
+    with open(predictions_file) as f:
+        data = json.load(f)
+    model = data.get('model') if isinstance(data, dict) else None
+    preds = data.get('predictions', data) if isinstance(data, dict) else data
+
+    # Filename-keyed predictions map to strings; language-keyed ones to a dict or list.
+    if isinstance(preds, dict) and preds and all(isinstance(v, (dict, list)) for v in preds.values()):
+        return model, {canonical_language(k): v for k, v in preds.items()}
+    return model, {None: preds}
+
+
+def run_score_only(preds_field: list | dict, language: str, split: str) -> tuple[dict[str, list[str]], list[str]]:
+    """preds_field is one language's predictions: a list in load order, or a dict
+    keyed by audio filename. Returns ({ref_key: [str]}, predictions)."""
     from datasets import Audio, load_dataset
 
     token = os.environ.get('HF_TOKEN')
 
-    ds = load_dataset(dataset, language, split=split, token=token)
+    print(f'Loading dataset: {DATASET_REPO} config={language} split={split}')
+    ds = load_dataset(DATASET_REPO, language, split=split, token=token)
     references = {key: ds[col] for key, col in REFERENCE_COLUMNS.items()}
-
-    with open(predictions_file) as f:
-        data = json.load(f)
-    preds_field = data if not isinstance(data, dict) else data.get('predictions', data)
 
     if isinstance(preds_field, dict):
         # id-keyed: matched against each row's audio filename, not row order.
@@ -251,61 +300,107 @@ def run_score_only(predictions_file: str, dataset: str, language: str,
                 text = ''
             predictions.append(text)
         if missing:
-            print(f"WARN: {len(missing)}/{len(filenames)} dataset rows had no matching "
-                  f"prediction (scored as empty), e.g. {missing[:3]}", file=sys.stderr)
+            print(
+                f'WARN: {len(missing)}/{len(filenames)} dataset rows had no matching '
+                f'prediction (scored as empty), e.g. {missing[:3]}',
+                file=sys.stderr,
+            )
     else:
         predictions = preds_field
         n_ref = len(next(iter(references.values())))
         if len(predictions) != n_ref:
-            raise ValueError(f"predictions ({len(predictions)}) != references ({n_ref})")
+            raise ValueError(f'predictions ({len(predictions)}) != references ({n_ref})')
 
     return references, predictions
 
 
-def evaluate(model: str, mode: str = 'score', predictions_file: str | None = None,
-             language: str = 'Hindi', dataset: str = DATASET_REPO, split: str = 'test',
-             revision: str = 'main', device: str = 'cpu', batch_size: int = 8,
-             output: str = 'eval_results.json', save_predictions: bool = False) -> dict:
-    """Score a model on one language config, write the results JSON to output and
-    return it. mode 'score' reads predictions_file; mode 'inference' runs the
-    model through transformers.pipeline (revision, device, batch_size)."""
-    language = language.capitalize()
-    if language not in LANGUAGES:
-        raise ValueError(f"unknown language {language!r}; choose from {', '.join(LANGUAGES)}")
-
-    if mode == 'score':
-        if not predictions_file:
-            raise ValueError('a predictions file is required in score mode')
-        references, predictions = run_score_only(predictions_file, dataset, language, split)
-    elif mode == 'inference':
-        references, predictions = run_inference(model, dataset, language, split,
-                                                revision, device, batch_size)
-    else:
-        raise ValueError(f"unknown mode {mode!r}; use 'score' or 'inference'")
-
+def score(references: dict[str, list[str]], predictions: list[str]) -> float:
+    """Approach-3 WER of predictions against one config's 3 transcriptions, in 6 versions."""
     print('Aligning against all 3 transcriptions, each in native and Latin form (approach 3) ...')
     refs1 = [clean_text(t) for t in references['v1']]
     refs2 = [clean_text(t) for t in references['v2']]
     refs3 = [clean_text(t) for t in references['v3']]
     alts = tuple([clean_text(latin_form(t)) for t in references[k]] for k in ('v1', 'v2', 'v3'))
-    hyps  = [clean_text(t) for t in predictions]
+    hyps = [clean_text(t) for t in predictions]
+    return approach3_wer(refs1, refs2, refs3, hyps, alts)
 
-    wer = approach3_wer(refs1, refs2, refs3, hyps, alts)
 
-    task_id = f'{language}_WER'
+def evaluate(
+    model: str | None = None,
+    mode: str = 'score',
+    predictions_file: str | None = None,
+    languages: list[str] | None = None,
+    split: str = 'test',
+    revision: str = 'main',
+    device: str = 'cpu',
+    batch_size: int = 8,
+    output: str = 'eval_results.json',
+    save_predictions: bool = False,
+) -> dict:
+    """Score a model on one or more language configs, write the results JSON to
+    output and return it, with one <Language>_WER key per language.
+
+    mode 'score' reads predictions_file; model defaults to the file's "model"
+    field. If the file is keyed by language, the
+    default is every language in it, and languages picks a subset; a
+    single-language file needs exactly one entry in languages. mode 'inference'
+    runs the model through transformers.pipeline (revision, device, batch_size)
+    on each of languages, which is then required."""
+    languages = list(dict.fromkeys(canonical_language(name) for name in languages or []))
+
+    if mode == 'score':
+        if not predictions_file:
+            raise ValueError('a predictions file is required in score mode')
+        file_model, by_language = load_predictions(predictions_file)
+        model = model or file_model
+        if None in by_language:
+            if len(languages) != 1:
+                raise ValueError(f'{predictions_file} is not keyed by language, so name exactly one language for it')
+            by_language = {languages[0]: by_language[None]}
+        elif languages:
+            missing = [name for name in languages if name not in by_language]
+            if missing:
+                raise ValueError(f'{predictions_file} has no predictions for {", ".join(missing)}')
+            by_language = {name: by_language[name] for name in languages}
+    elif mode == 'inference':
+        if not languages:
+            raise ValueError('inference mode needs at least one language')
+        by_language = dict.fromkeys(languages)
+    else:
+        raise ValueError(f"unknown mode {mode!r}; use 'score' or 'inference'")
+    if not model:
+        raise ValueError('no model name: pass one, or add a "model" field to the predictions file')
+
     results = {
-        'model':     model,
-        'dataset':   dataset,
-        'language':  language,
-        'split':     split,
-        'n_samples': len(predictions),
-        task_id:     round(wer * 100, 1),
+        'model': model,
+        'dataset': DATASET_REPO,
+        'split': split,
+        'languages': list(by_language),
+        'n_samples': {},
     }
-    print(f"\n{task_id}: {results[task_id]}")
+    saved_predictions, saved_references = {}, {}
+    for language, preds in by_language.items():
+        print(f'\n=== {language} ===')
+        if mode == 'score':
+            references, predictions = run_score_only(preds, language, split)
+        else:
+            references, predictions = run_inference(model, language, split, revision, device, batch_size)
+        task_id = f'{language}_WER'
+        results['n_samples'][language] = len(predictions)
+        results[task_id] = round(score(references, predictions) * 100, 1)
+        print(f'{task_id}: {results[task_id]}')
+        if save_predictions:
+            saved_predictions[language] = predictions
+            saved_references[language] = {k: list(v) for k, v in references.items()}
+
+    if len(by_language) > 1:
+        print('\nSummary:')
+        for language in by_language:
+            print(f'  {language}_WER: {results[f"{language}_WER"]}')
 
     if save_predictions:
-        results['predictions'] = predictions
-        results['references']  = {k: list(v) for k, v in references.items()}
+        results['predictions'] = saved_predictions
+        results['references'] = saved_references
 
     with open(output, 'w') as f:
         json.dump(results, f, indent=2, ensure_ascii=False)

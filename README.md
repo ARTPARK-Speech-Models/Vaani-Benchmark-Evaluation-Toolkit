@@ -23,22 +23,25 @@ script — see [1. Get predictions](#1-get-predictions))?
 `main.py` scores it, and can publish in the same command:
 
 ```bash
-.venv/bin/python main.py --model org/model-name --predictions predictions.json --publish
+.venv/bin/python main.py --predictions predictions.json --publish
 # --dry-run previews the publish step without writing anything
 ```
 
 `main.py` is the only command; `run_eval.py` and `push_eval_results.py`
-are library modules it imports. It defaults to the Hindi config. For any
-other language, pass the dataset config name with `--language`: Telugu, Malayalam, Mizo, Nepali,
-Khortha, Bengali, Assamese, Chhattisgarhi, Gujarati, Manipuri, Nyishi, Tamil
-or English. The score is reported and published as `<Language>_WER`.
+are library modules it imports. It scores every language in your
+predictions file (see [1. Get predictions](#1-get-predictions)); pass one or
+more dataset config names with `--language` to score only those: Hindi,
+Telugu, Malayalam, Mizo, Nepali, Khortha, Bengali, Assamese, Chhattisgarhi,
+Gujarati, Manipuri, Nyishi, Tamil or English. Each score is reported and
+published as `<Language>_WER`. The model name comes from the predictions
+file's `"model"` field; `--model org/model-name` overrides it.
 
 **No predictions.json yet, and your model loads through a plain
 `transformers.pipeline` call?** `--mode inference` runs inference and
 scoring together:
 
 ```bash
-.venv/bin/python main.py --model org/model-name --mode inference --publish
+.venv/bin/python main.py --model org/model-name --mode inference --language Hindi Telugu --publish
 ```
 
 Without `--publish`, scoring only writes `eval_results.json`; publish it
@@ -49,14 +52,28 @@ later with `--mode publish` (see [3. Publish](#3-publish)).
 Not included — every ASR model has a different loading/inference API.
 Load `datasets.load_dataset("ARTPARK-IISc/Vaani-Benchmark-V1.0",
 "Hindi", split="test")` (or another language's config), run your model over the `audio` column, and write
-`predictions.json` in one of two shapes (auto-detected):
+`predictions.json`. For several languages in one file, key it by
+language first, with each language's predictions in one of the two shapes
+below:
+
+```json
+{"model": "org/model-name",
+ "predictions": {"Hindi": {"<filename>": "text", ...}, "Telugu": {...}}}
+```
+
+`"model"` is the HF repo the score is published to; leave it out and pass
+`--model` instead.
+
+A file for a single language can also use one of the shapes directly, but
+then nothing in it says which language it is, so pass exactly one
+`--language`. The two shapes (auto-detected):
 
 - **Dict, keyed by audio filename** (`dataset[i]["audio"]["path"]`, with or
   without the `.wav` extension) — matched by id against the dataset instead
   of row order, so it's safe even if your inference ran out of order. Any
   dataset row with no matching key scores as an empty prediction (a printed
   warning tells you how many). Recommended shape — see
-  `predictions.example.json` (`{"predictions": {filename: text}}`).
+  `predictions.example.json`.
 - **List, index-aligned** — `predictions[i]` is your model's transcription
   of `dataset[i]["audio"]`, either a bare list or `{"predictions": [...]}`.
   Only correct if you scored the dataset in its default load order and
@@ -65,6 +82,9 @@ Load `datasets.load_dataset("ARTPARK-IISc/Vaani-Benchmark-V1.0",
 
 `predictions.example.json` is a 5-entry shape demo, not runnable as-is
 — a real file has one entry per row in the test split (5,050 for Hindi).
+Its second entry writes the code-switched word in Latin script
+(`मुझे time नहीं पता`): that's fine, since scoring accepts either script
+(see [2. Score](#2-score)).
 
 `main.py --mode inference` does this automatically for models that
 load through a generic `transformers.pipeline('automatic-speech-recognition', ...)`
@@ -75,7 +95,7 @@ step 2.
 ### 2. Score
 
 ```bash
-.venv/bin/python main.py --model org/model-name --predictions predictions.json
+.venv/bin/python main.py --predictions predictions.json
 ```
 
 Computes **`Hindi_WER`**, chosen over a simpler single-reference or
@@ -107,13 +127,13 @@ A model whose output is **mostly Latin script** in a non-Latin
 language is usually translating or defaulting to English rather than
 transcribing; its WER will be near-meaningless, so consider excluding it.
 
-Writes `eval_results.json` with the `Hindi_WER` field (`<Language>_WER`
-with `--language`; the method is the same for every language).
+Writes `eval_results.json` with one `<Language>_WER` field per language
+scored (the method is the same for every language).
 
 ### 3. Publish
 
 ```bash
-.venv/bin/python main.py --model org/model-name --mode publish --results eval_results.json
+.venv/bin/python main.py --mode publish --results eval_results.json   # model from the file, or --model
 # --dry-run to preview the YAML without writing anything
 # or score and publish in one go: add --publish to the scoring command
 ```

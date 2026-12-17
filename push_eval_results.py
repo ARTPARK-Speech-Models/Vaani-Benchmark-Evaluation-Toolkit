@@ -16,16 +16,16 @@ from datetime import date
 import yaml
 from dotenv import load_dotenv
 
-load_dotenv()
+from run_eval import DATASET_REPO
 
-DATASET_REPO = 'ARTPARK-IISc/Vaani-Benchmark-V1.0'
+load_dotenv()
 
 
 def slug(text: str) -> str:
     return re.sub(r'[^a-zA-Z0-9_-]', '-', text)
 
 
-def build_entries(results: dict, dataset_repo: str, tasks: list[str]) -> list[dict]:
+def build_entries(results: dict, tasks: list[str]) -> list[dict]:
     today = date.today().isoformat()
     entries = []
     for task_id in tasks:
@@ -33,20 +33,22 @@ def build_entries(results: dict, dataset_repo: str, tasks: list[str]) -> list[di
         if value is None:
             print(f'WARN: metric "{task_id}" not in results, skipping', file=sys.stderr)
             continue
-        entries.append({
-            'dataset': {'id': dataset_repo, 'task_id': task_id},
-            'value':   round(float(value), 6),
-            'date':    today,
-        })
+        entries.append(
+            {
+                'dataset': {'id': DATASET_REPO, 'task_id': task_id},
+                'value': round(float(value), 6),
+                'date': today,
+            }
+        )
     return entries
 
 
-def push_to_model_repo(entries: list[dict], model_repo: str, dataset_repo: str, dry_run: bool):
+def push_to_model_repo(entries: list[dict], model_repo: str, dry_run: bool):
     from huggingface_hub import HfApi
 
     token = os.environ.get('HF_TOKEN')
     yaml_content = yaml.dump(entries, default_flow_style=False, allow_unicode=True)
-    filename = f'.eval_results/{slug(dataset_repo)}.yaml'
+    filename = f'.eval_results/{slug(DATASET_REPO)}.yaml'
 
     print(f'Writing {filename} to {model_repo}')
     print('---')
@@ -63,20 +65,19 @@ def push_to_model_repo(entries: list[dict], model_repo: str, dataset_repo: str, 
         path_in_repo=filename,
         repo_id=model_repo,
         repo_type='model',
-        commit_message=f'Add Vaani eval results for {dataset_repo}',
+        commit_message=f'Add Vaani eval results for {DATASET_REPO}',
         create_pr=True,
     )
     print(f'Opened PR: {result.pr_url}')
 
 
-def publish(model: str, results: dict, dataset: str = DATASET_REPO,
-            tasks: list[str] | None = None, dry_run: bool = False):
+def publish(model: str, results: dict, tasks: list[str] | None = None, dry_run: bool = False):
     """Open a PR on the model repo with the given task ids' scores (default: every
     <Language>_WER in results). Task ids must match the dataset's published
     eval-results task ids."""
     tasks = tasks or [k for k in results if k.endswith('_WER')]
-    entries = build_entries(results, dataset, tasks)
+    entries = build_entries(results, tasks)
     if not entries:
         raise ValueError('no valid metric entries to push')
 
-    push_to_model_repo(entries, model, dataset, dry_run=dry_run)
+    push_to_model_repo(entries, model, dry_run=dry_run)
