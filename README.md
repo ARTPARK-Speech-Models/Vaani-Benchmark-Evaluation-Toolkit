@@ -20,39 +20,36 @@ cp .env.example .env   # fill in HF_TOKEN (write access needed only for the fina
 
 **Already have `predictions.json`** (your own model, your own inference
 script — see [1. Get predictions](#1-get-predictions))?
-`main.py` chains scoring + publishing in one command:
+`main.py` scores it, and can publish in the same command:
 
 ```bash
 .venv/bin/python main.py --model org/model-name --predictions predictions.json --publish
 # --dry-run previews the publish step without writing anything
 ```
 
-Every script defaults to the Hindi config. For any other language, pass the
-dataset config name with `--language` (`main.py` and `run_eval.py` both
-take it): Telugu, Malayalam, Mizo, Nepali,
+`main.py` is the only command; `run_eval.py` and `push_eval_results.py`
+are library modules it imports. It defaults to the Hindi config. For any
+other language, pass the dataset config name with `--language`: Telugu, Malayalam, Mizo, Nepali,
 Khortha, Bengali, Assamese, Chhattisgarhi, Gujarati, Manipuri, Nyishi, Tamil
 or English. The score is reported and published as `<Language>_WER`.
 
 **No predictions.json yet, and your model loads through a plain
-`transformers.pipeline` call?** `run_eval.py --mode inference` runs
-inference and scoring together:
+`transformers.pipeline` call?** `--mode inference` runs inference and
+scoring together:
 
 ```bash
-.venv/bin/python run_eval.py --model org/model-name --mode inference
-.venv/bin/python push_eval_results.py --model org/model-name --results eval_results.json
+.venv/bin/python main.py --model org/model-name --mode inference --publish
 ```
 
-Either way, each underlying script (`run_eval.py`, `push_eval_results.py`) still runs standalone if you want
-to inspect intermediate output or only run part of the pipeline — see
-below.
+Without `--publish`, scoring only writes `eval_results.json`; publish it
+later with `--mode publish` (see [3. Publish](#3-publish)).
 
 ### 1. Get predictions
 
 Not included — every ASR model has a different loading/inference API.
 Load `datasets.load_dataset("ARTPARK-IISc/Vaani-Benchmark-V1.0",
 "Hindi", split="test")` (or another language's config), run your model over the `audio` column, and write
-`predictions.json` in one of two shapes (`run_eval.py` auto-detects which
-one you gave it):
+`predictions.json` in one of two shapes (auto-detected):
 
 - **Dict, keyed by audio filename** (`dataset[i]["audio"]["path"]`, with or
   without the `.wav` extension) — matched by id against the dataset instead
@@ -69,7 +66,7 @@ one you gave it):
 `predictions.example.json` is a 5-entry shape demo, not runnable as-is
 — a real file has one entry per row in the test split (5,050 for Hindi).
 
-`run_eval.py --mode inference` does this automatically for models that
+`main.py --mode inference` does this automatically for models that
 load through a generic `transformers.pipeline('automatic-speech-recognition', ...)`
 call — useful flags: `--device cuda`, `--batch-size`, `--revision`. It runs
 inference and scoring together, so if you use it you can skip straight to
@@ -78,7 +75,7 @@ step 2.
 ### 2. Score
 
 ```bash
-.venv/bin/python run_eval.py --model org/model-name --mode score --predictions predictions.json
+.venv/bin/python main.py --model org/model-name --predictions predictions.json
 ```
 
 Computes **`Hindi_WER`**, chosen over a simpler single-reference or
@@ -116,8 +113,9 @@ with `--language`; the method is the same for every language).
 ### 3. Publish
 
 ```bash
-.venv/bin/python push_eval_results.py --model org/model-name --results eval_results.json
+.venv/bin/python main.py --model org/model-name --mode publish --results eval_results.json
 # --dry-run to preview the YAML without writing anything
+# or score and publish in one go: add --publish to the scoring command
 ```
 
 Opens a **PR** on the **model** repo adding

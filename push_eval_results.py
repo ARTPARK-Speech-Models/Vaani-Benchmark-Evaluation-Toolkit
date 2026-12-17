@@ -1,18 +1,13 @@
-#!/usr/bin/env python3
 """Push Vaani evaluation results to a model repo's .eval_results/ folder on HF Hub.
 
-Reads eval_results.json (output of run_eval.py) and writes
-.eval_results/<dataset-slug>.yaml to the model repo.
+A library module: main.py is the command line. publish() takes the results
+dict (run_eval.evaluate's return value, or a loaded eval_results.json) and
+writes .eval_results/<dataset-slug>.yaml to the model repo.
 
 Results appear on the model card and feed the HF benchmark leaderboard.
 Docs: https://huggingface.co/docs/hub/main/en/eval-results
-
-Usage:
-    .venv/bin/python push_eval_results.py --model org/model-name --results eval_results.json
 """
 
-import argparse
-import json
 import os
 import re
 import sys
@@ -74,28 +69,14 @@ def push_to_model_repo(entries: list[dict], model_repo: str, dataset_repo: str, 
     print(f'Opened PR: {result.pr_url}')
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--model',   required=True, help='HF model repo id to publish results to')
-    parser.add_argument('--dataset', default=DATASET_REPO)
-    parser.add_argument('--results', default='eval_results.json')
-    parser.add_argument('--tasks',   nargs='+', default=None,
-                        help='Task IDs to push (must match the dataset\'s published eval-results task ids; '
-                             'default: every <Language>_WER in the results file)')
-    parser.add_argument('--dry-run', action='store_true')
-    args = parser.parse_args()
-
-    with open(args.results) as f:
-        results = json.load(f)
-
-    tasks = args.tasks or [k for k in results if k.endswith('_WER')]
-    entries = build_entries(results, args.dataset, tasks)
+def publish(model: str, results: dict, dataset: str = DATASET_REPO,
+            tasks: list[str] | None = None, dry_run: bool = False):
+    """Open a PR on the model repo with the given task ids' scores (default: every
+    <Language>_WER in results). Task ids must match the dataset's published
+    eval-results task ids."""
+    tasks = tasks or [k for k in results if k.endswith('_WER')]
+    entries = build_entries(results, dataset, tasks)
     if not entries:
-        print('ERROR: no valid metric entries to push', file=sys.stderr)
-        sys.exit(1)
+        raise ValueError('no valid metric entries to push')
 
-    push_to_model_repo(entries, args.model, args.dataset, dry_run=args.dry_run)
-
-
-if __name__ == '__main__':
-    main()
+    push_to_model_repo(entries, model, dataset, dry_run=dry_run)

@@ -1,9 +1,8 @@
-#!/usr/bin/env python3
-"""Run the canonical Vaani-Benchmark-V1.0 WER evaluation ("approach 3").
+"""The canonical Vaani-Benchmark-V1.0 WER evaluation ("approach 3").
 
-Two modes:
-  --mode inference   Load model, run transcription, score against all references
-  --mode score       Score existing predictions file (skip inference)
+A library module: main.py is the command line. evaluate() runs one of two modes:
+  inference   Load model, run transcription, score against all references
+  score       Score an existing predictions file (skip inference)
 
 Scoring method: for each sample, align the hypothesis against all 3
 reference transcriptions independently (word-level alignment via jiwer),
@@ -24,22 +23,17 @@ matching a transcription's Latin version is scored as that transcriber's
 native spelling, so either script is accepted (see approach3_wer). No lookup
 tables or transliteration step.
 
---mode score accepts predictions.json as a flat list / {"predictions": [...]}
+Score mode accepts predictions.json as a flat list / {"predictions": [...]}
 (index-aligned to the dataset split, in load order) or as a dict /
 {"predictions": {filename: text}} keyed by each row's audio filename
 (with or without the .wav extension) — matched by id instead of row order,
 robust to split/revision reordering. Missing ids score as empty string.
 
---language picks the dataset config (default Hindi); the score is written as
+language picks the dataset config (default Hindi); the score is written as
 <Language>_WER, the task id the dataset's eval.yaml declares for that config.
 
-Usage:
-    .venv/bin/python run_eval.py --model org/model-name --mode inference
-    .venv/bin/python run_eval.py --model org/model-name --mode score --predictions my_preds.json
-    .venv/bin/python run_eval.py --model org/model-name --mode score --predictions my_preds.json --language Telugu
 """
 
-import argparse
 import json
 import os
 import re
@@ -193,27 +187,27 @@ def approach3_wer(refs1: list[str], refs2: list[str], refs3: list[str], hyps: li
     return (total_subs + total_ins + total_dels) / total_ref_len
 
 
-def run_inference(args) -> tuple[dict[str, list[str]], list[str]]:
+def run_inference(model: str, dataset: str, language: str, split: str,
+                  revision: str, device: str, batch_size: int) -> tuple[dict[str, list[str]], list[str]]:
     """Returns ({ref_key: [str]}, predictions)."""
     try:
         from transformers import pipeline
     except ImportError:
-        print('ERROR: transformers not installed. Run: pip install transformers torch', file=sys.stderr)
-        sys.exit(1)
+        raise ImportError('transformers not installed. Run: pip install transformers torch') from None
 
     from datasets import load_dataset
 
     token = os.environ.get('HF_TOKEN')
 
-    print(f"Loading dataset: {args.dataset} config={args.language} split={args.split}")
-    ds = load_dataset(args.dataset, args.language, split=args.split, token=token)
+    print(f"Loading dataset: {dataset} config={language} split={split}")
+    ds = load_dataset(dataset, language, split=split, token=token)
 
-    print(f"Loading model: {args.model}")
+    print(f"Loading model: {model}")
     asr = pipeline(
         'automatic-speech-recognition',
-        model=args.model,
-        revision=args.revision,
-        device=args.device,
+        model=model,
+        revision=revision,
+        device=device,
         token=token,
     )
 
@@ -223,19 +217,20 @@ def run_inference(args) -> tuple[dict[str, list[str]], list[str]]:
         for s in ds[AUDIO_COLUMN]
     ]
 
-    print(f"Running inference on {len(audio_arrays)} samples (batch_size={args.batch_size}) ...")
-    outputs = asr(audio_arrays, batch_size=args.batch_size)
+    print(f"Running inference on {len(audio_arrays)} samples (batch_size={batch_size}) ...")
+    outputs = asr(audio_arrays, batch_size=batch_size)
     predictions = [o['text'] for o in outputs]
 
     return references, predictions
 
 
-def run_score_only(predictions_file: str, args) -> tuple[dict[str, list[str]], list[str]]:
+def run_score_only(predictions_file: str, dataset: str, language: str,
+                   split: str) -> tuple[dict[str, list[str]], list[str]]:
     from datasets import Audio, load_dataset
 
     token = os.environ.get('HF_TOKEN')
 
-    ds = load_dataset(args.dataset, args.language, split=args.split, token=token)
+    ds = load_dataset(dataset, language, split=split, token=token)
     references = {key: ds[col] for key, col in REFERENCE_COLUMNS.items()}
 
     with open(predictions_file) as f:
@@ -262,36 +257,31 @@ def run_score_only(predictions_file: str, args) -> tuple[dict[str, list[str]], l
         predictions = preds_field
         n_ref = len(next(iter(references.values())))
         if len(predictions) != n_ref:
-            print(f"ERROR: predictions ({len(predictions)}) != references ({n_ref})", file=sys.stderr)
-            sys.exit(1)
+            raise ValueError(f"predictions ({len(predictions)}) != references ({n_ref})")
 
     return references, predictions
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--model', required=True, help='HF model repo id to evaluate')
-    parser.add_argument('--dataset', default=DATASET_REPO)
-    parser.add_argument('--split', default='test')
-    parser.add_argument('--language', default='Hindi', type=str.capitalize, choices=LANGUAGES,
-                        help='Dataset config to evaluate on (default: Hindi)')
-    parser.add_argument('--revision', default='main')
-    parser.add_argument('--device', default='cpu', help='"cpu" or "cuda" (--mode inference only)')
-    parser.add_argument('--batch-size', type=int, default=8, help='--mode inference only')
-    parser.add_argument('--mode', choices=['inference', 'score'], default='inference')
-    parser.add_argument('--predictions', help='Existing predictions JSON (--mode score)')
-    parser.add_argument('--output', default='eval_results.json')
-    parser.add_argument('--save-predictions', action='store_true',
-                        help='Embed predictions/references in the output JSON')
-    args = parser.parse_args()
+def evaluate(model: str, mode: str = 'score', predictions_file: str | None = None,
+             language: str = 'Hindi', dataset: str = DATASET_REPO, split: str = 'test',
+             revision: str = 'main', device: str = 'cpu', batch_size: int = 8,
+             output: str = 'eval_results.json', save_predictions: bool = False) -> dict:
+    """Score a model on one language config, write the results JSON to output and
+    return it. mode 'score' reads predictions_file; mode 'inference' runs the
+    model through transformers.pipeline (revision, device, batch_size)."""
+    language = language.capitalize()
+    if language not in LANGUAGES:
+        raise ValueError(f"unknown language {language!r}; choose from {', '.join(LANGUAGES)}")
 
-    if args.mode == 'score':
-        if not args.predictions:
-            print('ERROR: --predictions required for --mode score', file=sys.stderr)
-            sys.exit(1)
-        references, predictions = run_score_only(args.predictions, args)
+    if mode == 'score':
+        if not predictions_file:
+            raise ValueError('a predictions file is required in score mode')
+        references, predictions = run_score_only(predictions_file, dataset, language, split)
+    elif mode == 'inference':
+        references, predictions = run_inference(model, dataset, language, split,
+                                                revision, device, batch_size)
     else:
-        references, predictions = run_inference(args)
+        raise ValueError(f"unknown mode {mode!r}; use 'score' or 'inference'")
 
     print('Aligning against all 3 transcriptions, each in native and Latin form (approach 3) ...')
     refs1 = [clean_text(t) for t in references['v1']]
@@ -302,25 +292,22 @@ def main():
 
     wer = approach3_wer(refs1, refs2, refs3, hyps, alts)
 
-    task_id = f'{args.language}_WER'
-    output = {
-        'model':     args.model,
-        'dataset':   args.dataset,
-        'language':  args.language,
-        'split':     args.split,
+    task_id = f'{language}_WER'
+    results = {
+        'model':     model,
+        'dataset':   dataset,
+        'language':  language,
+        'split':     split,
         'n_samples': len(predictions),
         task_id:     round(wer * 100, 1),
     }
-    print(f"\n{task_id}: {output[task_id]}")
+    print(f"\n{task_id}: {results[task_id]}")
 
-    if args.save_predictions:
-        output['predictions'] = predictions
-        output['references']  = {k: list(v) for k, v in references.items()}
+    if save_predictions:
+        results['predictions'] = predictions
+        results['references']  = {k: list(v) for k, v in references.items()}
 
-    with open(args.output, 'w') as f:
-        json.dump(output, f, indent=2, ensure_ascii=False)
-    print(f'\nResults saved to {args.output}')
-
-
-if __name__ == '__main__':
-    main()
+    with open(output, 'w') as f:
+        json.dump(results, f, indent=2, ensure_ascii=False)
+    print(f'\nResults saved to {output}')
+    return results
