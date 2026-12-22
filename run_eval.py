@@ -50,6 +50,7 @@ from jiwer import process_words
 load_dotenv()
 
 DATASET_REPO = 'ARTPARK-IISc/Vaani-Benchmark-V1.0'
+# The dataset's 50 language configs, in its eval.yaml order (the images config is not a language)
 LANGUAGES = [
     'Hindi',
     'Telugu',
@@ -65,7 +66,45 @@ LANGUAGES = [
     'Nyishi',
     'Tamil',
     'English',
+    'Idu_Mishmi',
+    'Surgujia',
+    'Garo',
+    'Nagamese',
+    'Lotha',
+    'Karbi',
+    'Odia',
+    'Desia',
+    'Koya',
+    'Sambalpuri',
+    'Haryanvi',
+    'Kannada',
+    'Chakma',
+    'Punjabi',
+    'Ao',
+    'Chakhesang',
+    'Angami',
+    'Rongmei',
+    'Maithili',
+    'Konkani',
+    'Bajjika',
+    'Angika',
+    'Marathi',
+    'Malvani',
+    'Garhwali',
+    'Jaipuri',
+    'Rajasthani',
+    'Marwari',
+    'Sikkimese',
+    'Urdu',
+    'Bhojpuri',
+    'Magadhi',
+    'Lepcha',
+    'Tulu',
+    'Santali',
+    'Sadri',
 ]
+# lowercase -> config name, so names are matched case-insensitively (str.capitalize breaks Idu_Mishmi)
+LANGUAGE_NAMES = {language.lower(): language for language in LANGUAGES}
 AUDIO_COLUMN = 'audio'
 REFERENCE_COLUMNS = {'v1': 'transcription_v1', 'v2': 'transcription_v2', 'v3': 'transcription_v3'}
 
@@ -251,9 +290,9 @@ def run_inference(
 
 
 def canonical_language(name: str) -> str:
-    """'telugu' -> 'Telugu'; ValueError if it is not one of LANGUAGES."""
-    language = name.capitalize()
-    if language not in LANGUAGES:
+    """'telugu' -> 'Telugu', 'idu_mishmi' -> 'Idu_Mishmi'; ValueError if it is not one of LANGUAGES."""
+    language = LANGUAGE_NAMES.get(name.lower())
+    if language is None:
         raise ValueError(f'unknown language {name!r}; choose from {", ".join(LANGUAGES)}')
     return language
 
