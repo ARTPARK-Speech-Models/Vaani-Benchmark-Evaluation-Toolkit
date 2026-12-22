@@ -2,13 +2,27 @@
 
 Evaluate an ASR (speech-to-text) model against
 [`ARTPARK-IISc/Vaani-Benchmark-V1.0`](https://huggingface.co/datasets/ARTPARK-IISc/Vaani-Benchmark-V1.0)
-— 14,848 speech segments in 14 languages (one dataset config per language:
-Hindi, Telugu, Malayalam, Mizo, Nepali, Khortha, Bengali, Assamese,
-Chhattisgarhi, Gujarati, Manipuri, Nyishi, Tamil, English), each with 3
-independent human transcriptions — and publish the score to the model's HF
-card via the standard
+— 28,047 speech segments (~45.5 hours) in 50 languages, one dataset config
+per language (see [Languages](#languages)), each with 3 independent human
+transcriptions — and publish the score to the model's HF card via the
+standard
 [HF eval-results](https://huggingface.co/docs/hub/main/en/eval-results)
 mechanism.
+
+## Languages
+
+The 50 dataset configs, in the dataset's `eval.yaml` order:
+
+Hindi, Telugu, Malayalam, Mizo, Nepali, Khortha, Bengali, Assamese,
+Chhattisgarhi, Gujarati, Manipuri, Nyishi, Tamil, English, Idu_Mishmi,
+Surgujia, Garo, Nagamese, Lotha, Karbi, Odia, Desia, Koya, Sambalpuri,
+Haryanvi, Kannada, Chakma, Punjabi, Ao, Chakhesang, Angami, Rongmei,
+Maithili, Konkani, Bajjika, Angika, Marathi, Malvani, Garhwali, Jaipuri,
+Rajasthani, Marwari, Sikkimese, Urdu, Bhojpuri, Magadhi, Lepcha, Tulu,
+Santali, Sadri.
+
+Per-language segment, speaker and hour counts are on the
+[dataset card](https://huggingface.co/datasets/ARTPARK-IISc/Vaani-Benchmark-V1.0).
 
 ## Quick start
 
@@ -30,11 +44,10 @@ script — see [1. Get predictions](#1-get-predictions))?
 `main.py` is the only command; `run_eval.py` and `push_eval_results.py`
 are library modules it imports. It scores every language in your
 predictions file (see [1. Get predictions](#1-get-predictions)); pass one or
-more dataset config names with `--language` to score only those: Hindi,
-Telugu, Malayalam, Mizo, Nepali, Khortha, Bengali, Assamese, Chhattisgarhi,
-Gujarati, Manipuri, Nyishi, Tamil or English. Each score is reported and
-published as `<Language>_WER`. The model name comes from the predictions
-file's `"model"` field; `--model org/model-name` overrides it.
+more dataset config names with `--language` to score only those (any of
+the [Languages](#languages); case-insensitive, so `idu_mishmi` works). Each score is reported and published as
+`<Language>_WER`. The model name comes from the predictions file's
+`"model"` field; `--model org/model-name` overrides it.
 
 **No predictions.json yet, and your model loads through a plain
 `transformers.pipeline` call?** `--mode inference` runs inference and

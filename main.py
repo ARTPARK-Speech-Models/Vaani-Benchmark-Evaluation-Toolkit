@@ -48,7 +48,7 @@ def main():
         '--language',
         nargs='+',
         default=None,
-        type=str.capitalize,
+        type=lambda name: run_eval.LANGUAGE_NAMES.get(name.lower(), name),
         choices=run_eval.LANGUAGES,
         help='Dataset configs to evaluate on (default: every language in the predictions file)',
     )
